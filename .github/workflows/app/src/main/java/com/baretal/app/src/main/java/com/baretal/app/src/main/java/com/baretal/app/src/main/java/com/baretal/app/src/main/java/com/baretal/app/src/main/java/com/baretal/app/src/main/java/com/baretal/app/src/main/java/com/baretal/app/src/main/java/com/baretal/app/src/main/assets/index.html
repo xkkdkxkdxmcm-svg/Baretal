@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070A14">
+<title>Baretal</title>
+<link rel="stylesheet" href="baretal.css">
+</head><body>
+<header>
+<div class="brand">
+<svg width="42" height="42" viewBox="0 0 48 48"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4F46E5"/><stop offset="1" stop-color="#1E1B4B"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="url(#lg)"/><path d="M10 31c0-9 6-15 14-15s14 6 14 15z" fill="#FBBF24"/><rect x="7" y="31" width="34" height="5" rx="2.5" fill="#F59E0B"/><rect x="21" y="16" width="6" height="15" fill="#FDE68A"/></svg>
+<div><h1>Baretal</h1><small>sesli telefon ajanı</small></div>
+</div>
+<span id="st" class="chip"><i></i><b>…</b></span>
+</header>
+
+<nav id="tabs">
+<button class="on">Görev</button><button>Model</button><button>Ses</button><button>Ayar</button><button>Hafıza</button>
+</nav>
+
+<section class="show">
+<div id="qbox" class="card warn">
+<b id="q"></b>
+<div class="row" style="margin-top:10px"><input id="ans" placeholder="Cevabın"><button class="ic" id="ansmic" title="Sesle cevapla">🎤</button></div>
+<button class="btn amber" id="ansbtn">Cevabı gönder</button>
+</div>
+<div class="card">
+<label>Ne yapmamı istersin?</label>
+<textarea id="task" rows="3" placeholder="Örn: ZArchiver uygulamasını aç"></textarea>
+<div class="chips" id="chips"></div>
+<button class="btn go" id="go">Başlat</button>
+<div id="bar"><div id="fill"></div></div>
+<small id="stepinfo"></small>
+</div>
+<div class="card">
+<label>Son görevler</label><select id="recent"></select>
+<label>Canlı günlük</label>
+<pre id="log"></pre>
+<button class="btn dim" id="copy">Günlüğü kopyala</button>
+</div>
+</section>
+
+<section>
+<div class="card">
+<label>Yapay zekâ sağlayıcısı (her birinin kendi anahtarı var)</label>
+<div class="chips" id="provs"></div>
+</div>
+<div class="card">
+<div class="ptitle"><b id="pname"></b><span id="pbadge" class="badge">● aktif</span></div>
+<small id="phint"></small>
+<label>API anahtarı</label>
+<div class="row"><input id="p_key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="ic" id="eye">👁</button></div>
+<label>Model adı</label>
+<input id="p_model" autocapitalize="off" spellcheck="false">
+<select id="mlist" hidden></select>
+<label>API adresi (boş bırak = otomatik)</label>
+<input id="p_url" autocapitalize="off" spellcheck="false" placeholder="https://…/chat/completions">
+<div class="row"><button class="btn" id="mk">Aktif yap</button><button class="btn dim" id="fm">Modelleri getir</button></div>
+<button class="btn dim" id="tp">Bağlantıyı test et</button>
+<small id="tres"></small>
+</div>
+<div class="card">
+<label>Yedek sağlayıcı</label>
+<select id="fallback"></select>
+<small>Aktif sağlayıcı hata verirse Baretal otomatik olarak yedeğe geçer.</small>
+</div>
+</section>
+
+<section>
+<div class="card">
+<label>Ses motoru</label>
+<select id="v_engine">
+<option value="system">Sistem sesi (ücretsiz, çevrimdışı)</option>
+<option value="gemini">Gemini ses (çok doğal)</option>
+<option value="openai">OpenAI ses (çok doğal)</option>
+<option value="eleven">ElevenLabs (en gerçekçi)</option>
+<option value="off">Ses kapalı</option>
+</select>
+<small id="vhint"></small>
+<div class="eng" data-e="system">
+<label>Sistem sesi adı (boş = en iyi Türkçe ses)</label>
+<input id="v_sysVoice" autocapitalize="off" spellcheck="false">
+<select id="vlist" hidden></select>
+<button class="btn dim" id="fv">Türkçe sesleri listele</button>
+</div>
+<div class="eng" data-e="gemini">
+<label>Ses</label><select id="v_gemVoice"></select>
+<label>Ses modeli (boş = otomatik)</label><input id="v_gemModel" autocapitalize="off" spellcheck="false" placeholder="gemini-3.8-flash-tts">
+<small>Gemini anahtarı Model sekmesinden alınır.</small>
+</div>
+<div class="eng" data-e="openai">
+<label>Ses</label><select id="v_oaiVoice"></select>
+<label>Ses modeli (boş = otomatik)</label><input id="v_oaiModel" autocapitalize="off" spellcheck="false" placeholder="gpt-4o-mini-tts">
+<small>OpenAI anahtarı Model sekmesinden alınır.</small>
+</div>
+<div class="eng" data-e="eleven">
+<label>ElevenLabs API anahtarı</label><input id="v_elKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+<label>Voice ID (elevenlabs.io → Voices)</label><input id="v_elVoice" autocapitalize="off" spellcheck="false" placeholder="21m00Tcm4TlvDq8ikWAM">
+<label>Model (boş = eleven_multilingual_v2)</label><input id="v_elModel" autocapitalize="off" spellcheck="false">
+</div>
+<label>Konuşma hızı (sistem sesi) <b id="rv"></b></label>
+<input id="v_rate" type="range" min="0.7" max="1.4" step="0.05">
+<label>Ne kadar konuşsun?</label>
+<select id="v_talk"><option value="all">Konuşkan: her adımı anlatır</option><option value="key">Sakin: başlangıç, soru ve sonuç</option></select>
+<label class="sw"><span>Mikrofondan sonra görevi hemen başlat</span><input id="autoStart" type="checkbox"></label>
+<button class="btn go" id="vt">Sesi dene</button>
+<small id="verr"></small>
+</div>
+</section>
+
+<section>
+<div class="card">
+<button class="btn amber" id="acc">1) Ekran iznini aç (Erişilebilirlik)</button>
+<small>Listeden Baretal'ı bulup aç. Bu izin olmadan telefonu kullanamaz.</small>
+</div>
+<div class="card">
+<label>Kaydırma hızı</label>
+<select id="scroll"><option value="1">Yavaş</option><option value="2">Normal</option><option value="3">Hızlı</option><option value="4">Çok hızlı</option></select>
+<label>Düşünme derinliği (yalnızca OpenRouter)</label>
+<select id="think"><option value="off">Kapalı</option><option value="low">Düşük</option><option value="medium">Orta</option><option value="high">Yüksek</option></select>
+<label>Yaratıcılık (0-1)</label><input id="temp" type="number" step="0.1">
+<label>En fazla adım</label><input id="steps" type="number">
+<label>Adım arası bekleme (ms)</label><input id="delay" type="number">
+<label>Aynı hareketi en fazla kaç kez denesin</label><input id="loop" type="number">
+<label>Her görevde uyacağı özel kurallar</label><textarea id="rules" rows="4"></textarea>
+<label class="sw"><span>Silme/değiştirme öncesi bana sor</span><input id="ask" type="checkbox"></label>
+<label class="sw"><span>İnsan gibi kaydır</span><input id="human" type="checkbox"></label>
+<label class="sw"><span>Takılınca derin analiz yap</span><input id="deep" type="checkbox"></label>
+<label class="sw"><span>Her adımda ekran görüntüsü gönder</span><input id="vision" type="checkbox"></label>
+<label class="sw"><span>Ekran okunamazsa görüntü gönder</span><input id="autoVision" type="checkbox"></label>
+<label class="sw"><span>Kontrol panelini üstte göster</span><input id="top" type="checkbox"></label>
+<button class="btn" id="save">Kaydet</button>
+</div>
+</section>
+
+<section>
+<div class="card">
+<label>Baretal'ın öğrendiği notlar (düzenleyebilirsin)</label>
+<textarea id="mem" rows="12"></textarea>
+<button class="btn" id="msave">Hafızayı kaydet</button>
+<button class="btn dim" id="mclear">Hafızayı temizle</button>
+</div>
+<div class="card">
+<details open><summary>Nasıl kullanılır</summary><small>
+1) Ayar sekmesinden ekran iznini aç, listeden Baretal'ı etkinleştir.<br>
+2) Model sekmesinde bir sağlayıcı seç, anahtarını ve model adını yaz, bağlantıyı test et ve Aktif yap.<br>
+3) Ses sekmesinden konuşma motorunu seç ve Sesi dene'ye bas.<br>
+4) Alttaki mikrofona dokun ve görevi söyle: “TikTok uygulamasını aç”. Durdurmak için “dur” de.
+</small></details>
+<details><summary>Güvenlik</summary><small>
+Silme ve gönderme gibi işlemlerde onay ister. Ekrandaki yazılar seçtiğin yapay zekâ servisine gönderilir; banka veya özel mesaj ekranlarında kullanma. Anahtarlar yalnızca bu telefonda saklanır.
+</small></details>
+</div>
+</section>
+
+<div class="dock">
+<div id="say"></div>
+<div class="dr">
+<button class="side" id="pb" title="Duraklat"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg></button>
+<button class="orb" id="orb" title="Konuş"><svg width="38" height="38" viewBox="0 0 24 24" fill="currentColor"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0h-2a4.5 4.5 0 0 1-9 0z"/><rect x="11" y="17.5" width="2" height="3.5" rx="1"/><rect x="8" y="20.5" width="8" height="2" rx="1"/></svg></button>
+<button class="side stop" id="sb" title="Durdur"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg></button>
+</div>
+</div>
+<div id="toast"></div>
+<script src="baretal.js"></script>
+</body></html>
+<!-- BARETAL_SON -->
