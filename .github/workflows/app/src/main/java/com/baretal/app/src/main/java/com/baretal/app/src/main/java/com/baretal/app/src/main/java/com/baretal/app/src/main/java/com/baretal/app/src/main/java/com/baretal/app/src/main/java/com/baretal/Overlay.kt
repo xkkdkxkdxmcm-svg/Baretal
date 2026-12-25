@@ -5,16 +5,26 @@ import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.Typeface
-import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
@@ -28,6 +38,7 @@ import android.widget.TextView
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlin.math.sin
 
 class Overlay(private val svc: AccessibilityService) {
     var onPause: () -> Unit = {}
@@ -35,6 +46,7 @@ class Overlay(private val svc: AccessibilityService) {
     var onAnswer: (Boolean) -> Unit = {}
 
     private enum class Mode { FULL, COMPACT, BUBBLE }
+    private enum class Shape { PANEL, BAR, BUBBLE }
 
     private val ui = Handler(Looper.getMainLooper())
     private val wm = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -44,12 +56,17 @@ class Overlay(private val svc: AccessibilityService) {
     private var box: FrameLayout? = null
     private var lp: WindowManager.LayoutParams? = null
     private var panel: LinearLayout? = null
-    private var panelBg: GradientDrawable? = null
+    private var panelWater: Water? = null
+    private var barWater: Water? = null
+    private var bubbleWater: Water? = null
     private var bubble: TextView? = null
-    private var bubbleBg: GradientDrawable? = null
     private var accent: GradientDrawable? = null
-    private var fillBg: GradientDrawable? = null
-    private var fill: ClipDrawable? = null
+    private val live = intArrayOf(0, 0)
+    private var fx = true
+    private var phase = 0f
+    private var lastFrame = 0L
+    private var rise: ValueAnimator? = null
+    private val tau = 6.2831855f
     private var pulse: ValueAnimator? = null
     private var status: TextView? = null
     private var chip: TextView? = null
@@ -97,6 +114,150 @@ class Overlay(private val svc: AccessibilityService) {
         }
     }
 
+    // Akan su efekti: panel, ilerleme çubuğu ve baloncuk
+    private inner class Water(private val shape: Shape, private val radius: Float) : Drawable() {
+        var fraction = 1f
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = Path()
+        private val clip = Path()
+        private val rect = RectF()
+        private val matrix = Matrix()
+        private var shader: LinearGradient? = null
+        private var key = intArrayOf(0, 0, 0)
+
+        private fun foam(c: Int): Int = ArgbEvaluator().evaluate(0.35f, c, Color.WHITE) as Int
+
+        private fun flow(w: Float): Shader {
+            val now = intArrayOf(w.toInt(), live[0], live[1])
+            var sh = shader
+            if (sh == null || !now.contentEquals(key)) {
+                key = now
+                sh = LinearGradient(0f, 0f, w, w * 0.3f,
+                    intArrayOf(live[0], foam(live[0]), live[1], foam(live[1]), live[0]),
+                    null, Shader.TileMode.REPEAT)
+                shader = sh
+            }
+            val t = (phase * 0.35f) % 1f
+            matrix.setTranslate(t * w, t * w * 0.3f)
+            sh.setLocalMatrix(matrix)
+            return sh
+        }
+
+        private fun tide(c: Canvas, w: Float, h: Float, top: Float, amp: Float, length: Float, speed: Float, alpha: Int) {
+            val a = if (fx) amp else 0f
+            val gap = dp(4).toFloat()
+            path.reset()
+            path.moveTo(0f, h)
+            var x = 0f
+            while (x < w + gap) {
+                path.lineTo(x, top + a * sin((x / (w * length) + phase * speed) * tau))
+                x += gap
+            }
+            path.lineTo(x, h)
+            path.close()
+            paint.alpha = alpha
+            c.drawPath(path, paint)
+        }
+
+        private fun stream(c: Canvas, w: Float, h: Float) {
+            val end = w * fraction
+            val a = if (fx && fraction < 1f) dp(3).toFloat() else 0f
+            val gap = dp(2).toFloat()
+            path.reset()
+            path.moveTo(0f, 0f)
+            var y = 0f
+            while (y <= h) {
+                path.lineTo(end + a * sin((y / h + phase * 1.4f) * tau), y)
+                y += gap
+            }
+            path.lineTo(end, h)
+            path.lineTo(0f, h)
+            path.close()
+            paint.alpha = 255
+            c.drawPath(path, paint)
+            c.save()
+            c.clipPath(path)
+            paint.shader = null
+            paint.color = Color.WHITE
+            tide(c, end, h, h * 0.55f, dp(2).toFloat(), 0.35f, -0.9f, 70)
+            c.restore()
+        }
+
+        override fun draw(canvas: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+            rect.set(0f, 0f, w, h)
+            clip.reset()
+            clip.addRoundRect(rect, radius, radius, Path.Direction.CW)
+            paint.style = Paint.Style.FILL
+            paint.shader = null
+            paint.color = if (shape == Shape.BAR) surface else 0xF50B1120.toInt()
+            canvas.drawPath(clip, paint)
+
+            canvas.save()
+            canvas.clipPath(clip)
+            paint.color = Color.BLACK
+            paint.shader = flow(w)
+            when (shape) {
+                Shape.PANEL -> if (fx) {
+                    tide(canvas, w, h, h - dp(38), dp(8).toFloat(), 1.1f, 0.22f, 50)
+                    tide(canvas, w, h, h - dp(24), dp(6).toFloat(), 0.8f, -0.33f, 45)
+                }
+                Shape.BAR -> if (fraction > 0f) stream(canvas, w, h)
+                Shape.BUBBLE -> {
+                    val top = h * (1f - fraction)
+                    tide(canvas, w, h, top, dp(4).toFloat(), 0.9f, 0.6f, 130)
+                    tide(canvas, w, h, top + dp(3), dp(3).toFloat(), 0.7f, -0.8f, 190)
+                }
+            }
+            canvas.restore()
+
+            if (shape != Shape.BAR) {
+                val line = dp(if (shape == Shape.PANEL) 2 else 3).toFloat()
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = line
+                paint.color = Color.BLACK
+                paint.shader = flow(w)
+                rect.inset(line / 2, line / 2)
+                canvas.drawRoundRect(rect, radius, radius, paint)
+            }
+        }
+
+        override fun getOutline(outline: Outline) {
+            outline.setRoundRect(bounds, radius)
+        }
+
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(colorFilter: ColorFilter?) {}
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private fun repaint() {
+        panelWater?.invalidateSelf()
+        barWater?.invalidateSelf()
+        bubbleWater?.invalidateSelf()
+    }
+
+    // Yalnızca görev çalışırken akar (saniyede ~30 kare)
+    private val frame = object : Runnable {
+        override fun run() {
+            val now = SystemClock.uptimeMillis()
+            if (fx && running && box?.visibility == View.VISIBLE) {
+                phase += (now - lastFrame).coerceAtMost(100L) / 1000f
+                repaint()
+            }
+            lastFrame = now
+            ui.postDelayed(this, 33L)
+        }
+    }
+
+    private fun toggleFx() {
+        fx = !fx
+        prefs.edit().putBoolean("fx", fx).apply()
+        repaint()
+    }
+
     private fun time(): String = "%02d:%02d".format(seconds / 60, seconds % 60)
 
     private fun dp(v: Int): Int = (v * dens).toInt()
@@ -105,12 +266,6 @@ class Overlay(private val svc: AccessibilityService) {
         val g = GradientDrawable()
         g.cornerRadius = dp(r).toFloat()
         g.setColor(color)
-        return g
-    }
-
-    private fun gradient(r: Int): GradientDrawable {
-        val g = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors)
-        g.cornerRadius = dp(r).toFloat()
         return g
     }
 
@@ -201,7 +356,7 @@ class Overlay(private val svc: AccessibilityService) {
 
     private fun resize(w: Int, h: Int) {
         val max = maxW()
-        panelW = w.coerceIn(minOf(dp(250), max), max)
+        panelW = w.coerceIn(minOf(dp(280), max), max)
         logH = h.coerceIn(0, maxLog())
         scroll?.let {
             it.layoutParams.height = logH
@@ -270,7 +425,7 @@ class Overlay(private val svc: AccessibilityService) {
             dispose0()
             anchorTop = top
             val max = maxW()
-            panelW = prefs.getInt("w", (realSize(svc).x * 0.94f).toInt()).coerceIn(minOf(dp(250), max), max)
+            panelW = prefs.getInt("w", (realSize(svc).x * 0.94f).toInt()).coerceIn(minOf(dp(280), max), max)
             logH = prefs.getInt("h", dp(90)).coerceIn(0, maxLog())
             percent = 0
             seconds = 0L
@@ -280,7 +435,8 @@ class Overlay(private val svc: AccessibilityService) {
             val p = WindowManager.LayoutParams(panelW, -2,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT)
             p.gravity = (if (top) Gravity.TOP else Gravity.BOTTOM) or Gravity.START
             p.x = prefs.getInt("x", (realSize(svc).x - panelW) / 2)
@@ -291,9 +447,11 @@ class Overlay(private val svc: AccessibilityService) {
             val card = LinearLayout(svc)
             card.orientation = LinearLayout.VERTICAL
             card.setPadding(dp(12), dp(6), dp(12), dp(12))
-            val cardBg = round(0xF50B1120.toInt(), 22)
-            cardBg.setStroke(dp(1), colors[0])
-            card.background = cardBg
+            fx = prefs.getBoolean("fx", true)
+            live[0] = colors[0]
+            live[1] = colors[1]
+            val cardWater = Water(Shape.PANEL, dp(22).toFloat())
+            card.background = cardWater
             card.elevation = dp(10).toFloat()
 
             // Boyutlandırma çubuğu: ortadan yükseklik, sağ köşeden genişlik + yükseklik
@@ -325,6 +483,7 @@ class Overlay(private val svc: AccessibilityService) {
             brand.setPadding(dp(8), dp(4), 0, dp(4))
             head.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
             val tools = listOf(
+                icon("≋", "Su efektini aç veya kapat") { toggleFx() },
                 icon("◐", "Saydamlık") { cycleAlpha() },
                 icon("⛶", "Büyüt veya geri al") { toggleMax() },
                 icon("—", "Küçük görünüm") {
@@ -333,7 +492,7 @@ class Overlay(private val svc: AccessibilityService) {
                 icon("●", "Baloncuk") { setMode(Mode.BUBBLE) }
             )
             for (t in tools) {
-                val q = LinearLayout.LayoutParams(dp(32), dp(30))
+                val q = LinearLayout.LayoutParams(dp(28), dp(30))
                 q.leftMargin = dp(4)
                 head.addView(t, q)
             }
@@ -359,15 +518,10 @@ class Overlay(private val svc: AccessibilityService) {
             ck.setPadding(dp(8), 0, 0, 0)
             info.addView(ck)
 
-            val lineBg = gradient(3)
-            val clip = ClipDrawable(lineBg, Gravity.START, ClipDrawable.HORIZONTAL)
-            val track = View(svc)
-            track.background = round(surface, 3)
-            val progress = View(svc)
-            progress.background = clip
-            val meter = FrameLayout(svc)
-            meter.addView(track, FrameLayout.LayoutParams(-1, dp(6)))
-            meter.addView(progress, FrameLayout.LayoutParams(-1, dp(6)))
+            val liquid = Water(Shape.BAR, dp(8).toFloat())
+            liquid.fraction = 0f
+            val meter = View(svc)
+            meter.background = liquid
 
             val m = label("Başlıyor…", 14f, ink)
             m.maxLines = 3
@@ -396,18 +550,19 @@ class Overlay(private val svc: AccessibilityService) {
             if (!top) card.addView(bar)
             card.addView(head)
             card.addView(info)
-            card.addView(meter, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(6) })
+            card.addView(meter, LinearLayout.LayoutParams(-1, dp(16)).apply { topMargin = dp(6) })
             card.addView(m)
             card.addView(sc, LinearLayout.LayoutParams(-1, logH))
             card.addView(conf)
             card.addView(ctl)
             if (top) card.addView(bar)
 
-            val bubbleShape = round(0xF50B1120.toInt(), 31)
-            bubbleShape.setStroke(dp(3), colors[0])
-            val bub = label("0%", 14f, ink, true)
+            val drop = Water(Shape.BUBBLE, dp(31).toFloat())
+            drop.fraction = 0f
+            val bub = label("0%", 14f, Color.WHITE, true)
             bub.gravity = Gravity.CENTER
-            bub.background = bubbleShape
+            bub.setShadowLayer(6f, 0f, 1f, Color.BLACK)
+            bub.background = drop
             movable(bub) { setMode(Mode.FULL) }
 
             root.addView(card, FrameLayout.LayoutParams(-1, -2))
@@ -416,12 +571,11 @@ class Overlay(private val svc: AccessibilityService) {
             box = root
             lp = p
             panel = card
-            panelBg = cardBg
+            panelWater = cardWater
             bubble = bub
-            bubbleBg = bubbleShape
+            bubbleWater = drop
             accent = d
-            fillBg = lineBg
-            fill = clip
+            barWater = liquid
             status = st
             chip = ch
             clock = ck
@@ -439,10 +593,12 @@ class Overlay(private val svc: AccessibilityService) {
             anim.duration = 800L
             anim.repeatCount = ValueAnimator.INFINITE
             anim.repeatMode = ValueAnimator.REVERSE
-            anim.addUpdateListener { dotView.alpha = it.animatedValue as Float }
+            anim.addUpdateListener { dotView.alpha = if (fx && running) it.animatedValue as Float else 1f }
             anim.start()
             pulse = anim
             ui.postDelayed(tick, 1000L)
+            lastFrame = SystemClock.uptimeMillis()
+            ui.post(frame)
         }
     }
 
@@ -473,17 +629,28 @@ class Overlay(private val svc: AccessibilityService) {
             val ev = ArgbEvaluator()
             val c0 = ev.evaluate(k, from[0], to[0]) as Int
             val c1 = ev.evaluate(k, from[1], to[1]) as Int
-            fillBg?.colors = intArrayOf(c0, c1)
-            panelBg?.setStroke(dp(1), c0)
-            bubbleBg?.setStroke(dp(3), c0)
+            live[0] = c0
+            live[1] = c1
             accent?.setColor(c1)
+            repaint()
         }
         a.start()
     }
 
     private fun setBar(value: Int) {
         percent = value.coerceIn(0, 100)
-        fill?.setLevel(percent * 100)
+        rise?.cancel()
+        val from = barWater?.fraction ?: 0f
+        val anim = ValueAnimator.ofFloat(from, percent / 100f)
+        anim.duration = 700L
+        anim.addUpdateListener {
+            val f = it.animatedValue as Float
+            barWater?.fraction = f
+            bubbleWater?.fraction = f
+            repaint()
+        }
+        anim.start()
+        rise = anim
         bubble?.text = "$percent%"
     }
 
@@ -565,6 +732,9 @@ class Overlay(private val svc: AccessibilityService) {
 
     private fun dispose0() {
         ui.removeCallbacks(tick)
+        ui.removeCallbacks(frame)
+        rise?.cancel()
+        rise = null
         pulse?.cancel()
         pulse = null
         val b = box
@@ -577,9 +747,10 @@ class Overlay(private val svc: AccessibilityService) {
         box = null
         lp = null
         panel = null
-        panelBg = null
+        panelWater = null
+        barWater = null
         bubble = null
-        bubbleBg = null
+        bubbleWater = null
     }
 }
 // BARETAL_SON
